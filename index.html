@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Kari Motor Speedway · Rusteze Racing</title>
+<link rel="stylesheet" href="styles/game.css">
+</head>
+<body>
+<svg class="defs" xmlns="http://www.w3.org/2000/svg"><defs>
+<symbol id="sound" viewBox="0 0 24 24"><path d="M11 4 5.5 9H2v6h3.5l5.5 5zM15 8q4 4 0 8M18 4q8 8 0 16"/></symbol>
+<symbol id="mute" viewBox="0 0 24 24"><path d="M11 4 5.5 9H2v6h3.5l5.5 5zM16 9l6 6m0-6-6 6"/></symbol>
+<symbol id="expand" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></symbol>
+<symbol id="keys" viewBox="0 0 24 24"><rect x="1.5" y="5" width="21" height="14" rx="2"/><path d="M5 9h.2m3.3 0h.2m3.3 0h.2m3.3 0h.2m3.3 0h.2M5 12h.2m3.3 0h.2m3.3 0h.2m3.3 0h.2m3.3 0h.2M8 15h8"/></symbol>
+<symbol id="dawn" viewBox="0 0 24 24"><path d="M2 16h20M5 20h14M6 16a6 6 0 0 1 12 0M12 7V1m-3 3 3-3 3 3M3 8l2 2m16-2-2 2"/></symbol>
+<symbol id="noon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><path d="M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.5 1.5M20 4l-1.5 1.5M4 20l1.5-1.5M20 20l-1.5-1.5"/></symbol>
+<symbol id="sunset" viewBox="0 0 24 24"><path d="M1 16h22M4 20h16M6 16a6 6 0 1 1 12 0M12 2v5M9 4l3 3 3-3M3 8l2 2m16-2-2 2"/></symbol>
+<symbol id="moon" viewBox="0 0 24 24"><path d="M10 3A9 9 0 1 0 21 14 8 8 0 0 1 10 3ZM18 3v5m-2.5-2.5h5"/></symbol>
+<symbol id="tune" viewBox="0 0 24 24"><path d="M3 6h3m5 0h10M3 12h11m5 0h2M3 18h3m5 0h10"/><circle cx="8.5" cy="6" r="2.3"/><circle cx="16.5" cy="12" r="2.3"/><circle cx="8.5" cy="18" r="2.3"/></symbol>
+<symbol id="flag" viewBox="0 0 24 24"><path d="M3 22V3q4-2 9 0t9 0v11q-4 2-9 0t-9 0"/><path fill="currentColor" stroke="none" d="M3 3h5v5H3zm5 5h5v6H8zm5-4h4v5h-4zm4 5h4v6h-4z"/></symbol>
+<symbol id="pause" viewBox="0 0 24 24"><path stroke-width="4" d="M8 5v14M16 5v14"/></symbol>
+<symbol id="cam" viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></symbol>
+<symbol id="close" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></symbol>
+</defs></svg>
+<canvas id="game"></canvas>
+<main id="menu">
+<div id="backdrop"><div id="poster"></div><span id="orbitHint">DRAG TO ROTATE KART</span></div>
+<section id="garage" aria-label="3D driver">
+<div id="bust"><canvas id="pilot" tabindex="0" aria-label="Driver number 27. Drag to turn, tap for a reaction, or use arrow keys and space."></canvas></div>
+<div id="driverBar">
+<div id="pilotHint">Drag to rotate <i></i> Tap to react</div>
+<div class="pilotButtons">
+<button onclick="pitDriver.reset()" title="Centre driver" aria-label="Centre driver"><svg viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 1.6 8M3 4v6h6"/></svg></button>
+<button id="closer" onclick="pitDriver.focus()" title="Zoom in" aria-label="Toggle close-up" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10h6"/><path id="zoomLine" d="M10 7v6"/></svg></button>
+</div></div></section>
+<header><div class="brand"><b class="checks"></b>GKDC<span>RUSTEZE · PEC</span></div>
+<nav><button id="swap" onclick="pitDriver.toggle()">View kart</button>
+<button class="how" onclick="popup('controls')" aria-label="Controls"><svg><use href="#keys"/></svg><span>Controls</span></button>
+<button onclick="audioToggle()" aria-label="Toggle audio"><svg><use class="soundIcon" href="#sound"/></svg></button>
+<button onclick="full()" aria-label="Full screen"><svg><use href="#expand"/></svg></button></nav></header>
+<section id="setup">
+<div class="eyebrow"><i></i>KARI MOTOR SPEEDWAY <em>/</em> COIMBATORE</div>
+<h1>RUSTEZE<br><strong>RACING</strong></h1>
+<div class="info"><svg><use href="#flag"/></svg><button class="course-link" onclick="popup('course')" aria-label="Circuit map">2.30 km ↗</button><b></b><span id="lapInfo">3 laps</span><b></b><span id="gridInfo">15 drivers</span></div>
+<div class="timeLabel" id="driverTitle">CHOOSE DRIVER</div>
+<div id="lineup" role="group" aria-labelledby="driverTitle">
+<button id="pickRed" onclick="pitDriver.select(0)" aria-pressed="false"><i><canvas width="144" height="144" class="portrait0"></canvas></i><span><small>DRIVER 01</small>Red suit</span><b aria-hidden="true">✓</b></button>
+<button id="pickWhite" onclick="pitDriver.select(1)" aria-pressed="true"><i><canvas width="144" height="144" class="portrait1"></canvas></i><span><small>DRIVER 02</small>White suit</span><b aria-hidden="true">✓</b></button>
+</div>
+<div class="timeLabel">TIME OF DAY</div>
+<div id="times" class="choices">
+<button onclick="setTime(0)"><svg><use href="#dawn"/></svg>Dawn</button>
+<button onclick="setTime(1)"><svg><use href="#noon"/></svg>Day</button>
+<button class="on" onclick="setTime(2)"><svg><use href="#sunset"/></svg>Sunset</button>
+<button onclick="setTime(3)"><svg><use href="#moon"/></svg>Night</button>
+</div>
+<div class="actions"><button class="primary" onclick="startRace()"><svg><use href="#flag"/></svg>START RACE</button>
+<button class="square" aria-label="Race setup" onclick="popup('settings')" title="Race setup"><svg><use href="#tune"/></svg></button></div>
+</section>
+</main>
+<div id="hud" hidden>
+<div class="bar"><div class="position"><small>POS</small><b id="rank">15</b><span id="num"></span></div><div><small>LAP</small><b id="lap"></b></div><div class="chrono"><small>LAP TIME</small><b id="timer"></b></div></div>
+<nav><button id="dataButton" aria-label="Tyre loads and brake bias" aria-pressed="false" title="Tyre loads and brake bias (V)" onclick="toggleData()"><svg viewBox="0 0 24 24"><path d="M2 13h5l3-9 4 16 3-10 2 3h3"/></svg></button>
+<button onclick="changeCamera()" aria-label="Camera"><svg><use href="#cam"/></svg></button>
+<button onclick="pauseRace()" aria-label="Pause"><svg><use href="#pause"/></svg></button></nav>
+<aside id="telemetry" hidden>
+<div class="loadTitle">TYRE LOAD <span>N</span></div>
+<div class="patches">
+<div>FL <b id="load0"></b><i></i></div><div>FR <b id="load1"></b><i></i></div>
+<div>RL <b id="load2"></b><i></i></div><div>RR <b id="load3"></b><i></i></div>
+</div>
+<div class="forces"><span>LAT <b id="latG"></b></span><span>LONG <b id="longG"></b></span></div>
+<footer><button aria-label="Reduce front brake bias" onclick="adjustBias(-1)">−</button>
+<span>FRONT BRAKE <b id="biasValue"></b></span>
+<button aria-label="Increase front brake bias" onclick="adjustBias(1)">+</button></footer>
+</aside>
+<div id="board"></div><span id="corner"></span><canvas width="480" height="244" id="map"></canvas>
+<div id="gauge"><div id="shiftBar"></div><div id="feet" hidden><span>BRK</span><i><b id="stopPedal"></b></i><span>GAS</span><i><b id="throttle"></b></i></div><div id="revs"><div></div></div><div><b id="gear">1</b><strong id="speed">0</strong> KM/H</div><div id="readout"><small id="assist"></small><small id="fps">– FPS</small></div></div>
+<div id="count"></div><div id="message"></div>
+<div id="touch"><button data-code="KeyA">◀</button>
+<button data-code="KeyD">▶</button>
+<button data-code="KeyS">BRAKE</button>
+<button data-code="KeyW">GAS</button></div>
+</div>
+<section id="victory" hidden><canvas id="ribbons"></canvas><div><small>GKDC  /  TEAM RUSTEZE</small><h2>VICTORY</h2><b id="winnerTime"></b></div><button class="primary" onclick="standings()">VIEW RESULTS <svg><use href="#flag"/></svg></button></section>
+<div id="overlay" hidden><section id="modal" role="dialog" aria-modal="true"></section></div>
+<script src="assets/finalkart.js"></script>
+<script src="assets/portraits.js"></script>
+<script src="runtime/game.js"></script>
+</body></html>
