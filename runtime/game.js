@@ -236,7 +236,7 @@ function resetMotion(c){
     c.body.setLinearVelocity(planck.Vec2());
     c.body.setAngularVelocity(0);
     Object.assign(c,{ax:0,ay:0,reverseHold:0,gear:1,shift:0,shiftTime:-5,steerInput:0,
-        slip:0,rpm:1700,leftPedal:0,rightPedal:0});
+        slip:0,driveSlip:0,rpm:1700,leftPedal:0,rightPedal:0});
     resetBalance(c);
     for(const w of c.wheels)w.omega=w.angle=w.slip=0;
 }
@@ -314,7 +314,7 @@ function applyTires(c,dt,driveTorque,brake){
     const torque=kart.brakeTorque*brake;
     const rearInertia=.21+.003*kart.ratios[c.gear-1]**2;
     const steps=abs(c.u)<6?6:3,h=dt/steps;
-    let fx=0,fy=0,moment=0,slip=0;
+    let fx=0,fy=0,moment=0,slip=0,driveSlip=0;
     for(let j=0;j<steps;j++){
         let reaction=0;
         for(let i=0;i<4;i++){
@@ -328,6 +328,7 @@ function applyTires(c,dt,driveTorque,brake){
             const forceY=lateral*w.co+(longitudinal-w.roll)*w.si;
             fx+=forceX;fy+=forceY;moment+=forceY*w.forward-forceX*w.right;
             w.slip=sqrt(sx*sx+sy*sy);
+            if(i>=2)driveSlip=max(driveSlip,max(0,sx));
             w.usage=w.load>0?traction*q/w.capacity:0;
             slip=max(slip,min(2,w.slip)*clamp(w.load/160,0,1));
             if(i<2){
@@ -343,6 +344,7 @@ function applyTires(c,dt,driveTorque,brake){
     fx=fx/steps-kart.aero*abs(c.u)*c.u;
     fy/=steps;moment/=steps;
     c.slip=mix(c.slip,slip*min(1,abs(c.u)*.27),.25);
+    c.driveSlip=mix(c.driveSlip,driveSlip,.35);
     c.ax=mix(c.ax,fx/kart.mass,.16);
     c.ay=mix(c.ay,fy/kart.mass,.16);
     const s=sin(c.h),n=cos(c.h);
@@ -450,7 +452,7 @@ function solveBalance(c,dt) {
 
 // ---- src/simulation.js ----
 'use strict';
-let cars = [], elapsed = 0, laps = 3, difficulty = 1, assisted = false, finishers = [];
+let cars = [], elapsed = 0, laps = 3, difficulty = 1, assisted = false, tractionControl = true, finishers = [];
 const driverNames = ['Jai nandi', 'Verma', 'Das', 'Bisht', 'Vishwa', 'Paanav', 'Ayush', 'Vivek',
     'Aditya', 'Kavita', 'Tara', 'Mihika', 'Mohit', 'Anwesha', 'Simran'];
 let names = ['You', ...driverNames.slice(0, gridSize - 1)];
@@ -604,6 +606,11 @@ function drive(c,input,dt) {
         const rate=abs(steer)<abs(c.steerInput)?9:4.6;
         c.steerInput+=clamp(steer-c.steerInput,-dt*rate,dt*rate);
         steer=c.steerInput*travel;
+        if(tractionControl){
+            const threshold=assisted ? .09 : .16;
+            const strength=assisted ? 3.8 : 3.0;
+            gas*=1-clamp((c.driveSlip-threshold)*strength,0,assisted ? .9 : .8);
+        }
         if(assisted && c.u>1){
             const slowing=brakeAssist(c);
             c.help=slowing;
@@ -3111,6 +3118,8 @@ function choose(what, i) {
         difficulty = i;
     if (what === 'assist')
         assisted = !!i;
+    if (what === 'traction')
+        tractionControl = !!i;
     info();
     popup('settings');
 }
@@ -3120,7 +3129,7 @@ function popup(name) {
     let h = '', close = closeButton;
     if (name === 'course') h=circuitPreview();
     if (name === 'settings')
-        h = '<h2>Race setup</h2>' + choices('LAPS', [1, 3, 5], [1, 3, 5].indexOf(laps), 'laps') + choices('TOTAL DRIVERS', fieldSizes.map(n => n === 1 ? 'Solo' : n), fieldSizes.indexOf(opponents + 1), 'opp') + (opponents ? choices('RIVAL PACE', ['Club', 'Sport', 'Pro'], difficulty, 'level') : '') + choices('DRIVING ASSIST', ['Off', 'On'], assisted ? 1 : 0, 'assist') + choices('GRAPHICS', ['Fast', 'Auto', 'Detail'], graphics, 'quality') + '<p>' + (assisted ? 'Automatic braking helps slow for corners. Steering and throttle stay under your control.' : 'Full steering and braking control. The six-speed gearbox shifts automatically.') + '</p><button class="primary" onclick="closePanel()">DONE</button>';
+        h = '<h2>Race setup</h2>' + choices('LAPS', [1, 3, 5], [1, 3, 5].indexOf(laps), 'laps') + choices('TOTAL DRIVERS', fieldSizes.map(n => n === 1 ? 'Solo' : n), fieldSizes.indexOf(opponents + 1), 'opp') + (opponents ? choices('RIVAL PACE', ['Club', 'Sport', 'Pro'], difficulty, 'level') : '') + choices('DRIVING ASSIST', ['Off', 'On'], assisted ? 1 : 0, 'assist') + choices('TRACTION CONTROL', ['Off', 'On'], tractionControl ? 1 : 0, 'traction') + choices('GRAPHICS', ['Fast', 'Auto', 'Detail'], graphics, 'quality') + '<p>' + (assisted ? 'Automatic braking helps slow for corners. Traction control cuts throttle on rear-wheel spin, with stronger intervention while Driving Assist is on.' : 'Full steering and braking control. Traction control cuts throttle on rear-wheel spin. The six-speed gearbox shifts automatically.') + '</p><button class="primary" onclick="closePanel()">DONE</button>';
     if (name === 'controls')
         h = '<h2>Controls</h2>' + [['Accelerate', 'W ↑'], ['Brake / Reverse', 'S ↓'], ['Steer', 'A D ← →'], ['Camera / Look back', 'C B'], ['Reset kart (+2 s)', 'R'], ['Horn', 'H'], ['Hide / show HUD', 'F'], ['Tyre loads', 'V'], ['Front brake bias', '[ ]'], ['Pause / Sound', 'Esc M']].map(([l, k]) => '<div class="row">' + l + '<span>' + k.split(' ').map(x => '<kbd>' + x + '</kbd>').join(' ') + '</span></div>').join('') + '<p>Gamepad: left stick to steer, RT to accelerate and LT to brake. Hold the brake at a stop to reverse. Press C twice from chase for the shoulder view. Watch the left hand shift and the feet work the pedals. C also cycles through driver and elevated views. Hold B to look behind.</p><button class="primary" onclick="closePanel()">GOT IT</button>';
     if (name === 'pause') {

@@ -45,6 +45,8 @@ function choose(what, i) {
         difficulty = i;
     if (what === 'assist')
         assisted = !!i;
+    if (what === 'traction')
+        tractionControl = !!i;
     info();
     popup('settings');
 }
@@ -54,7 +56,7 @@ function popup(name) {
     let h = '', close = closeButton;
     if (name === 'course') h=circuitPreview();
     if (name === 'settings')
-        h = '<h2>Race setup</h2>' + choices('LAPS', [1, 3, 5], [1, 3, 5].indexOf(laps), 'laps') + choices('TOTAL DRIVERS', fieldSizes.map(n => n === 1 ? 'Solo' : n), fieldSizes.indexOf(opponents + 1), 'opp') + (opponents ? choices('RIVAL PACE', ['Club', 'Sport', 'Pro'], difficulty, 'level') : '') + choices('DRIVING ASSIST', ['Off', 'On'], assisted ? 1 : 0, 'assist') + choices('GRAPHICS', ['Fast', 'Auto', 'Detail'], graphics, 'quality') + '<p>' + (assisted ? 'Automatic braking helps slow for corners. Steering and throttle stay under your control.' : 'Full steering and braking control. The six-speed gearbox shifts automatically.') + '</p><button class="primary" onclick="closePanel()">DONE</button>';
+        h = '<h2>Race setup</h2>' + choices('LAPS', [1, 3, 5], [1, 3, 5].indexOf(laps), 'laps') + choices('TOTAL DRIVERS', fieldSizes.map(n => n === 1 ? 'Solo' : n), fieldSizes.indexOf(opponents + 1), 'opp') + (opponents ? choices('RIVAL PACE', ['Club', 'Sport', 'Pro'], difficulty, 'level') : '') + choices('DRIVING ASSIST', ['Off', 'On'], assisted ? 1 : 0, 'assist') + choices('TRACTION CONTROL', ['Off', 'On'], tractionControl ? 1 : 0, 'traction') + choices('GRAPHICS', ['Fast', 'Auto', 'Detail'], graphics, 'quality') + '<p>' + (assisted ? 'Automatic braking helps slow for corners. Traction control cuts throttle on rear-wheel spin, with stronger intervention while Driving Assist is on.' : 'Full steering and braking control. Traction control cuts throttle on rear-wheel spin. The six-speed gearbox shifts automatically.') + '</p><button class="primary" onclick="closePanel()">DONE</button>';
     if (name === 'controls')
         h = '<h2>Controls</h2>' + [['Accelerate', 'W ↑'], ['Brake / Reverse', 'S ↓'], ['Steer', 'A D ← →'], ['Camera / Look back', 'C B'], ['Reset kart (+2 s)', 'R'], ['Horn', 'H'], ['Hide / show HUD', 'F'], ['Tyre loads', 'V'], ['Front brake bias', '[ ]'], ['Pause / Sound', 'Esc M']].map(([l, k]) => '<div class="row">' + l + '<span>' + k.split(' ').map(x => '<kbd>' + x + '</kbd>').join(' ') + '</span></div>').join('') + '<p>Gamepad: left stick to steer, RT to accelerate and LT to brake. Hold the brake at a stop to reverse. Press C twice from chase for the shoulder view. Watch the left hand shift and the feet work the pedals. C also cycles through driver and elevated views. Hold B to look behind.</p><button class="primary" onclick="closePanel()">GOT IT</button>';
     if (name === 'pause') {

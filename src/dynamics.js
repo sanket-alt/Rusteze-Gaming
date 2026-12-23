@@ -49,7 +49,7 @@ function resetMotion(c){
     c.body.setLinearVelocity(planck.Vec2());
     c.body.setAngularVelocity(0);
     Object.assign(c,{ax:0,ay:0,reverseHold:0,gear:1,shift:0,shiftTime:-5,steerInput:0,
-        slip:0,rpm:1700,leftPedal:0,rightPedal:0});
+        slip:0,driveSlip:0,rpm:1700,leftPedal:0,rightPedal:0});
     resetBalance(c);
     for(const w of c.wheels)w.omega=w.angle=w.slip=0;
 }
@@ -127,7 +127,7 @@ function applyTires(c,dt,driveTorque,brake){
     const torque=kart.brakeTorque*brake;
     const rearInertia=.21+.003*kart.ratios[c.gear-1]**2;
     const steps=abs(c.u)<6?6:3,h=dt/steps;
-    let fx=0,fy=0,moment=0,slip=0;
+    let fx=0,fy=0,moment=0,slip=0,driveSlip=0;
     for(let j=0;j<steps;j++){
         let reaction=0;
         for(let i=0;i<4;i++){
@@ -141,6 +141,7 @@ function applyTires(c,dt,driveTorque,brake){
             const forceY=lateral*w.co+(longitudinal-w.roll)*w.si;
             fx+=forceX;fy+=forceY;moment+=forceY*w.forward-forceX*w.right;
             w.slip=sqrt(sx*sx+sy*sy);
+            if(i>=2)driveSlip=max(driveSlip,max(0,sx));
             w.usage=w.load>0?traction*q/w.capacity:0;
             slip=max(slip,min(2,w.slip)*clamp(w.load/160,0,1));
             if(i<2){
@@ -156,6 +157,7 @@ function applyTires(c,dt,driveTorque,brake){
     fx=fx/steps-kart.aero*abs(c.u)*c.u;
     fy/=steps;moment/=steps;
     c.slip=mix(c.slip,slip*min(1,abs(c.u)*.27),.25);
+    c.driveSlip=mix(c.driveSlip,driveSlip,.35);
     c.ax=mix(c.ax,fx/kart.mass,.16);
     c.ay=mix(c.ay,fy/kart.mass,.16);
     const s=sin(c.h),n=cos(c.h);

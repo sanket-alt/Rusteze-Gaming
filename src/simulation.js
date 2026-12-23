@@ -1,5 +1,5 @@
 'use strict';
-let cars = [], elapsed = 0, laps = 3, difficulty = 1, assisted = false, finishers = [];
+let cars = [], elapsed = 0, laps = 3, difficulty = 1, assisted = false, tractionControl = true, finishers = [];
 const driverNames = ['Jai nandi', 'Verma', 'Das', 'Bisht', 'Vishwa', 'Paanav', 'Ayush', 'Vivek',
     'Aditya', 'Kavita', 'Tara', 'Mihika', 'Mohit', 'Anwesha', 'Simran'];
 let names = ['You', ...driverNames.slice(0, gridSize - 1)];
@@ -153,6 +153,11 @@ function drive(c,input,dt) {
         const rate=abs(steer)<abs(c.steerInput)?9:4.6;
         c.steerInput+=clamp(steer-c.steerInput,-dt*rate,dt*rate);
         steer=c.steerInput*travel;
+        if(tractionControl){
+            const threshold=assisted ? .09 : .16;
+            const strength=assisted ? 3.8 : 3.0;
+            gas*=1-clamp((c.driveSlip-threshold)*strength,0,assisted ? .9 : .8);
+        }
         if(assisted && c.u>1){
             const slowing=brakeAssist(c);
             c.help=slowing;
