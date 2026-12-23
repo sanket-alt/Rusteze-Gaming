@@ -127,9 +127,9 @@ function buildPilot(second = false) {
         let m = smooth(.39, -.04, c), rear = smooth(.0, -.58, c), down = pow(t, 2.5);
         let y = y0 - 10 * sin(PI * t) + (m * 129 + rear * 251 + 83 * g((c - .2) / .123, 0)) * down;
         let field = sin(a * 11 + 13 * t) * cos(21 * t - 2 * a) + .47 * sin(a * 28 + 24 * t) + .33 * cos(44 * a - 36 * t) + .24 * sin(32 * t + sin(a * 13) * 3);
-        let d = (field + .31 * sin(a * 81 + 7 * sin(t * 16)) * cos(a * 21 - 68 * t)) * min(1, t * 7), r = d * 13 + (-29 * m - 38 * rear) * pow(t, 2.4);
-        let x = sa * (rx + r), z = cz + c * ((c >= 0 ? front : back) + d * 16);
-        y += d * 11 + down * (14 * sin(a * 7) + 11 * sin(a * 15 + 2) + 7 * cos(a * 25));
+        let d = (field + .31 * sin(a * 81 + 7 * sin(t * 16)) * cos(a * 21 - 68 * t)) * min(1, t * 7), r = d * 7 + (-29 * m - 38 * rear) * pow(t, 2.4);
+        let x = sa * (rx + r), z = cz + c * ((c >= 0 ? front : back) + d * 8);
+        y += d * 6 + down * (9 * sin(a * 47) * sin(a * 29) + 14 * sin(a * 7) + 11 * sin(a * 15 + 2) + 7 * cos(a * 25));
         let fx = 390 + x * .92, fy = 38 + y * .90 + 12 * sin(17 * a + 11 * t) * sin(PI * t), sy = 47 + y * .90 + 10 * sin(15 * a + 8 * t) * sin(PI * t);
         fx += 11 * cos(23 * a + 15 * t) * sin(PI * t);
         if (c > .4) {
@@ -253,6 +253,20 @@ flat in int piece;
 uniform sampler2D faceTex,clothTex,sideTex;
 uniform vec3 warmth; uniform mediump int alternate;
 out vec4 color;
+float hash(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
+float noise(vec3 p){
+ vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+ return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),
+            mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);
+}
+float spot(vec2 d){return exp(-dot(d,d));}
+float ggx(vec3 n,vec3 l,float rough){
+ vec3 h=normalize(l+vec3(0.,0.,1.));
+ float a=rough*rough,a2=a*a,nh=max(0.,dot(n,h));
+ float d=nh*nh*(a2-1.)+1.;
+ float fres=.028+.972*pow(1.-max(0.,h.z),5.);
+ return a2/(d*d)*fres*.25*max(0.,dot(n,l));
+}
 void main(){
  vec3 n=normalize(normal);if(n.z<0.)n=-n;
  float x=abs(local.x),y=local.y,z=local.z;
@@ -268,6 +282,7 @@ void main(){
  }
  float darken=1.;
  bool second=alternate==1;
+ vec3 cheekTone=.5*(textureLod(faceTex,vec2(.67,.625),4.).rgb+textureLod(faceTex,vec2(.29,.625),4.).rgb);
  if(piece<4){
   float sx=local.x;
   vec2 front=second?vec2(480.-.037*(y-480.)+sx*(.854-.089*smoothstep(619.,807.,y)),689.+(y-482.)*.882-.070*max(0.,y-685.)+.031*sx):vec2(333.+sx*.644,585.+(y-485.)*.661+.018*sx);
@@ -282,6 +297,10 @@ void main(){
   vec3 f=texture(faceTex,clamp(F,.001,.999)).rgb;
   vec3 p=texture(sideTex,clamp(S,.001,.999)).rgb;
   float weight=smoothstep(85.,244.,z);
+  if(piece==0&&!second){
+    vec3 gn=normalize(cross(dFdx(local),dFdy(local)));
+    weight=max(smoothstep(.38,.72,abs(gn.z))*smoothstep(60.,190.,z),smoothstep(200.,290.,z));
+  }
   if(piece==3){
     base=mix(p,f,weight);
     float lum=dot(base,vec3(.27,.62,.11));
@@ -291,10 +310,20 @@ void main(){
      base=vec3(sheen)*vec3(.91,.94,1.);
     }
     base*=.87;
+    float ang=atan(local.x,local.z);
+    float st=sin(ang*140.+sin(y*.045)*4.)*sin(ang*63.-y*.021+sin(ang*9.)*3.);
+    base*=1.+.42*st*(1.-smoothstep(.6,1.6,fwidth(ang)*140.));
   }else if(piece==2){
-    base=skin;
+    base=second?skin:cheekTone*vec3(.95,.92,.91);
     darken=.60+.29*smoothstep(823.,954.,y)-.24*smoothstep(-75.,165.,z)*(1.-smoothstep(844.,950.,y));
     if(second)base=mix(base,vec3(.126,.098,.089),smoothstep(-51.,80.,z)*(1.-smoothstep(811.,894.,y)));
+    if(!second){
+      float front=smoothstep(0.,120.,z);
+      darken*=1.-.28*front*(1.-smoothstep(775.,865.,y));
+      float line=abs(x-mix(112.,28.,clamp((y-720.)/230.,0.,1.)));
+      darken*=1.+front*(.10*exp(-line*line/280.)-.08*exp(-(line-34.)*(line-34.)/280.));
+      darken*=1.+.09*exp(-x*x/350.-(y-865.)*(y-865.)/500.)*front;
+    }
   }else{
    if(piece==1)weight=0.;
    if(second){
@@ -337,9 +366,18 @@ void main(){
     weight=max(weight,smoothstep(30.,172.,z)*(1.-smoothstep(35.,78.,abs(y-486.))));
    }
    base=mix(p,f,weight);
+   if(piece==0){
+    vec3 detail=texture(faceTex,clamp(F,.001,.999)).rgb-texture(faceTex,clamp(F,.001,.999),2.).rgb;
+    float keep=second?smoothstep(65.,105.,abs(y-480.)):1.;
+    base+=detail*.45*weight*keep;
+   }
+   if(piece==0&&!second){
+    float seam=1.-abs(2.*weight-1.);
+    base=mix(base,cheekTone,.7*seam*smoothstep(520.,600.,y)*(1.-smoothstep(760.,820.,y)));
+   }
    float beard=smoothstep(741.,848.,y);
    if(second)base=mix(base,vec3(.133,.109,.10),beard*.45*smoothstep(-25.,180.,z));
-   if(!second)base=mix(base,skin,.78*smoothstep(796.,869.,y));
+   if(!second)base=mix(base,cheekTone*vec3(.95,.92,.91),.85*smoothstep(770.,865.,y));
    base=mix(base,skin,.85*(1.-smoothstep(-210.,-82.,z))*smoothstep(545.,771.,y));
    darken=1.-.17*smoothstep(757.,887.,y);
   }
@@ -366,20 +404,64 @@ void main(){
   darken=.68+.32*smoothstep(-110.,162.,z);
  }
 
- float key=max(0.,dot(n,normalize(vec3(-.5,-.43,.85))));
- float edge=pow(1.-max(0.,n.z),2.5);
- float rim=edge*smoothstep(.0,.7,-n.x-.49*n.y);
- vec3 fill=mix(vec3(.69,.69,.72),vec3(1.135,1.08,1.037),key);
- if(alternate==1&&(piece==0||piece==2)){
-  float fade=piece==2?1.:smoothstep(659.,744.,y-.28*z)*(1.-smoothstep(123.,192.,z));
-  fill=mix(fill,vec3(.973,.945,.92)+.028*n.z,fade);
-  rim*=1.-fade;
+ bool skinPart=piece<3;
+ float face=piece==0?smoothstep(150.,260.,z):0.;
+ float lips=face*spot(vec2(x/52.,(y-712.)/19.));
+ // Pores and fine grain. Fades out when too small on screen, so it does not shimmer.
+ float freq=skinPart?.19:piece==3?.11:.16;
+ float fade=1.-smoothstep(.35,1.1,length(fwidth(local))*freq);
+ vec3 q=local*freq;
+ if(piece==3)q*=vec3(2.2,.22,2.2);
+ float h0=noise(q);
+ vec3 grad=vec3(noise(q+vec3(.35,0,0)),noise(q+vec3(0,.35,0)),noise(q+vec3(0,0,.35)))-h0;
+ n=normalize(n-(grad-n*dot(grad,n))*(skinPart?.32:piece==3?.6:.2)*fade);
+
+ vec3 albedo=pow(max(base,0.),vec3(2.2));
+ if(skinPart){
+  float blotch=noise(local*.035)-.5;
+  albedo*=1.+vec3(.10,-.04,-.05)*blotch+(h0-.5)*.07*fade;
+  float flush=face*(spot(vec2((x-125.)/55.,(y-590.)/52.))*.7+spot(vec2(x/38.,(y-612.)/34.)));
+  albedo*=1.+vec3(.07,-.07,-.05)*flush;
  }
- vec3 lit=base*fill*darken*warmth;
- if(alternate==1&&piece<3)edge*=1.-smoothstep(660.,772.,y);
- lit+=vec3(1.,.56,.27)*rim*(alternate==1&&piece<4?.065:piece==3?.56:.35)+vec3(.42,.59,.8)*edge*max(0.,n.x)*.14;
- if(piece>=4)lit+=pow(key,14.)*.039;
- color=vec4(lit,1.);
+
+ // Contact shadows in the creases
+ float ao=1.;
+ ao-=.20*face*spot(vec2((x-70.)/42.,(y-462.)/30.));
+ ao-=.28*face*spot(vec2(x/48.,(y-650.)/17.));
+ ao-=.18*face*spot(vec2((x-58.)/22.,(y-625.)/42.));
+ ao-=.22*face*spot(vec2(x/55.,(y-750.)/19.));
+ if(skinPart)ao-=.12*smoothstep(150.,225.,x)*(1.-smoothstep(330.,430.,y));
+
+ vec3 L=normalize(vec3(-.55,-.50,.68));
+ float nl=dot(n,L);
+ // Skin lets red light bleed further past the shadow edge
+ vec3 wrap=skinPart?vec3(.42,.22,.14):vec3(.08);
+ vec3 diff=clamp((nl+wrap)/(1.+wrap),0.,1.);
+ vec3 keyLight=vec3(1.62,1.50,1.36)*diff;
+ float up=clamp(.5-.5*n.y,0.,1.);
+ vec3 ambient=mix(vec3(.20,.14,.11),vec3(.34,.38,.45),up);
+ vec3 fillLight=vec3(.16,.19,.25)*max(0.,dot(n,normalize(vec3(.8,-.05,.45))));
+ vec3 lit=albedo*(keyLight+ambient+fillLight)*ao*mix(1.,darken,.85);
+
+ float oil=face*max(spot(vec2(x/45.,(y-590.)/70.)),spot(vec2(x/120.,(y-390.)/55.)));
+ if(skinPart){
+  float rough=mix(mix(.52,.36,oil),.26,lips);
+  lit+=vec3(1.,.95,.90)*(ggx(n,L,rough)*.75+ggx(n,L,.22)*.12*(oil+lips))*ao;
+ }else if(piece==3){
+  vec3 H=normalize(L+vec3(0.,0.,1.));
+  float th=dot(normalize(vec3(0.,1.,0.)-n*n.y),H)+(noise(q*1.7)-.5)*.35;
+  lit+=(albedo*2.+.012)*pow(sqrt(max(0.,1.-th*th)),60.)*max(0.,nl);
+ }else{
+  lit+=vec3(ggx(n,L,.62))*.25;
+ }
+
+ float edge=pow(1.-clamp(n.z,0.,1.),3.);
+ lit+=vec3(1.,.48,.20)*edge*smoothstep(0.,.7,-n.x-.49*n.y)*(piece==3?.22:.14);
+ lit+=vec3(.20,.34,.62)*edge*max(0.,n.x)*.16;
+
+ // Soft highlight roll-off, then back to screen colour space
+ lit=mix(lit,.8+.2*(1.-exp(-(lit-.8)*5.)),step(.8,lit));
+ color=vec4(pow(max(lit,0.),vec3(1./2.2))*warmth,1.);
 }`;
 const pitDriver = (() => {
     const canvas = $('pilot'), menu = $('menu'), stage = $('garage'), reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -399,6 +481,8 @@ const pitDriver = (() => {
                 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
                 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
                 gl.generateMipmap(gl.TEXTURE_2D);
+                const af = gl.getExtension('EXT_texture_filter_anisotropic');
+                if (af) gl.texParameterf(gl.TEXTURE_2D, af.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(af.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
                 ok();
             };
             im.src = src;
@@ -553,7 +637,7 @@ const pitDriver = (() => {
         let sw = canvas.clientWidth, sh = canvas.clientHeight;
         if (!sw || !sh)
             return;
-        let dpr = Math.min(devicePixelRatio, 1.85, 1320 / Math.max(sw, sh), Math.sqrt(1050000 / (sw * sh))), w = Math.round(dpr * sw), h = Math.round(dpr * sh);
+        let dpr = Math.min(devicePixelRatio, 2, 2048 / Math.max(sw, sh), Math.sqrt(2200000 / (sw * sh))), w = Math.round(dpr * sw), h = Math.round(dpr * sh);
         if (canvas.width !== w || canvas.height !== h) {
             canvas.width = w;
             canvas.height = h;
