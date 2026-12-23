@@ -295,7 +295,7 @@ function prepareTires(c,dt){
     solveBalance(c,dt);
     for(let i=0;i<4;i++) {
         const w=c.wheels[i];
-        const mu=w.dirt?.54:w.kerb?1.0:kart.grip*(i<2?.968:1.027);
+        const mu=w.dirt?.74:w.kerb?1.0:kart.grip*(i<2?.968:1.027);
         w.capacity=w.load*mu*clamp(1.0-.105*(w.load/435-1),.72,1.11);
         w.roll=(w.dirt?.15:w.kerb?.04:.016)*w.load*clamp(w.speed*2,-1,1);
         // Lateral deformation builds over a rolling distance. Fade at low
@@ -583,6 +583,11 @@ function robot(c, dt) {
     return [clamp(steer, -.47, .47), min(grip,clamp((speed-c.u)*.7,0,1)), clamp((c.u-speed)*.55,0,1)];
 }
 
+function brakeAssist(c) {
+    const limit=at(c.s).limit;
+    return limit<29 && c.u>limit ? clamp((c.u-limit)*.55,0,1) : 0;
+}
+
 function drive(c,input,dt) {
     const ai=c.i!==0||c.finished;
     let [steer,gas,brake]=ai?robot(c,dt):input;
@@ -594,11 +599,9 @@ function drive(c,input,dt) {
         c.steerInput+=clamp(steer-c.steerInput,-dt*rate,dt*rate);
         steer=c.steerInput*travel;
         if(assisted && c.u>1){
-            const [guide,throttle,slowing]=robot(c,dt);
+            const slowing=brakeAssist(c);
             c.help=slowing;
-            gas=min(gas,throttle);
             brake=max(brake,slowing);
-            steer+=guide*(1-.79*abs(c.steerInput));
         }
     }
     c.steer=mix(c.steer,clamp(steer,-.49,.49),1-exp(-dt*(ai?18:23)));
@@ -3111,7 +3114,7 @@ function popup(name) {
     let h = '', close = closeButton;
     if (name === 'course') h=circuitPreview();
     if (name === 'settings')
-        h = '<h2>Race setup</h2>' + choices('LAPS', [1, 3, 5], [1, 3, 5].indexOf(laps), 'laps') + choices('TOTAL DRIVERS', fieldSizes.map(n => n === 1 ? 'Solo' : n), fieldSizes.indexOf(opponents + 1), 'opp') + (opponents ? choices('RIVAL PACE', ['Club', 'Sport', 'Pro'], difficulty, 'level') : '') + choices('DRIVING ASSIST', ['Off', 'On'], assisted ? 1 : 0, 'assist') + choices('GRAPHICS', ['Fast', 'Auto', 'Detail'], graphics, 'quality') + '<p>' + (assisted ? 'Steering guidance and automatic braking help you through corners. Steer to choose your line.' : 'Full steering and braking control. The six-speed gearbox shifts automatically.') + '</p><button class="primary" onclick="closePanel()">DONE</button>';
+        h = '<h2>Race setup</h2>' + choices('LAPS', [1, 3, 5], [1, 3, 5].indexOf(laps), 'laps') + choices('TOTAL DRIVERS', fieldSizes.map(n => n === 1 ? 'Solo' : n), fieldSizes.indexOf(opponents + 1), 'opp') + (opponents ? choices('RIVAL PACE', ['Club', 'Sport', 'Pro'], difficulty, 'level') : '') + choices('DRIVING ASSIST', ['Off', 'On'], assisted ? 1 : 0, 'assist') + choices('GRAPHICS', ['Fast', 'Auto', 'Detail'], graphics, 'quality') + '<p>' + (assisted ? 'Automatic braking helps slow for corners. Steering and throttle stay under your control.' : 'Full steering and braking control. The six-speed gearbox shifts automatically.') + '</p><button class="primary" onclick="closePanel()">DONE</button>';
     if (name === 'controls')
         h = '<h2>Controls</h2>' + [['Accelerate', 'W ↑'], ['Brake / Reverse', 'S ↓'], ['Steer', 'A D ← →'], ['Camera / Look back', 'C B'], ['Reset kart (+2 s)', 'R'], ['Horn', 'H'], ['Hide / show HUD', 'F'], ['Tyre loads', 'V'], ['Front brake bias', '[ ]'], ['Pause / Sound', 'Esc M']].map(([l, k]) => '<div class="row">' + l + '<span>' + k.split(' ').map(x => '<kbd>' + x + '</kbd>').join(' ') + '</span></div>').join('') + '<p>Gamepad: left stick to steer, RT to accelerate and LT to brake. Hold the brake at a stop to reverse. Press C twice from chase for the shoulder view. Watch the left hand shift and the feet work the pedals. C also cycles through driver and elevated views. Hold B to look behind.</p><button class="primary" onclick="closePanel()">GOT IT</button>';
     if (name === 'pause') {

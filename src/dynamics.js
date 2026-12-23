@@ -108,7 +108,7 @@ function prepareTires(c,dt){
     solveBalance(c,dt);
     for(let i=0;i<4;i++) {
         const w=c.wheels[i];
-        const mu=w.dirt?.54:w.kerb?1.0:kart.grip*(i<2?.968:1.027);
+        const mu=w.dirt?.74:w.kerb?1.0:kart.grip*(i<2?.968:1.027);
         w.capacity=w.load*mu*clamp(1.0-.105*(w.load/435-1),.72,1.11);
         w.roll=(w.dirt?.15:w.kerb?.04:.016)*w.load*clamp(w.speed*2,-1,1);
         // Lateral deformation builds over a rolling distance. Fade at low

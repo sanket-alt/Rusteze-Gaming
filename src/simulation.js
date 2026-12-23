@@ -132,6 +132,11 @@ function robot(c, dt) {
     return [clamp(steer, -.47, .47), min(grip,clamp((speed-c.u)*.7,0,1)), clamp((c.u-speed)*.55,0,1)];
 }
 
+function brakeAssist(c) {
+    const limit=at(c.s).limit;
+    return limit<29 && c.u>limit ? clamp((c.u-limit)*.55,0,1) : 0;
+}
+
 function drive(c,input,dt) {
     const ai=c.i!==0||c.finished;
     let [steer,gas,brake]=ai?robot(c,dt):input;
@@ -143,11 +148,9 @@ function drive(c,input,dt) {
         c.steerInput+=clamp(steer-c.steerInput,-dt*rate,dt*rate);
         steer=c.steerInput*travel;
         if(assisted && c.u>1){
-            const [guide,throttle,slowing]=robot(c,dt);
+            const slowing=brakeAssist(c);
             c.help=slowing;
-            gas=min(gas,throttle);
             brake=max(brake,slowing);
-            steer+=guide*(1-.79*abs(c.steerInput));
         }
     }
     c.steer=mix(c.steer,clamp(steer,-.49,.49),1-exp(-dt*(ai?18:23)));

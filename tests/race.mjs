@@ -114,6 +114,31 @@ for(const bias of [.5,.59,.70]){
 assert(trials[0][1]>trials[2][1] && trials[0][0]<trials[2][0]);
 playerBias=kart.bias;
 grid(0);
+assisted=true;
+const assistCar=cars[0];
+const straight=Array.from({length:L},(_,s)=>s).find(s=>abs(at(s).k)<.001&&at(s).limit===29);
+assert.notEqual(straight,undefined);
+Object.assign(assistCar,{s:straight,h:at(straight).h,u:31,steerInput:.2});
+drive(assistCar,[.2,.75,0],1/120);
+assert.equal(assistCar.brake,0,'Assist must not cap straight-line speed');
+assert.equal(assistCar.gas,.75,'Assist must not limit throttle');
+const expectedSteer=mix(0,.2*(.49/(1+.019*31*31)),1-exp(-(1/120)*23));
+assert(abs(assistCar.steer-expectedSteer)<1e-9,'Assist must not steer');
+resetMotion(assistCar);
+Object.assign(assistCar,{s:turns[0],h:at(turns[0]).h,u:27,steerInput:.2,steer:0});
+drive(assistCar,[.2,.75,0],1/120);
+assert(assistCar.brake>0&&assistCar.help===assistCar.brake,'Assist should brake for a corner');
+assert.equal(assistCar.gas,.75,'Corner braking must leave throttle unchanged');
+const expectedCornerSteer=mix(0,.2*(.49/(1+.019*27*27)),1-exp(-(1/120)*23));
+assert(abs(assistCar.steer-expectedCornerSteer)<1e-9,'Corner braking must leave steering unchanged');
+resetMotion(assistCar);
+Object.assign(assistCar,{s:turns[0],d:7.2,h:at(turns[0]).h,u:10});
+prepareTires(assistCar,1/120);
+assert(assistCar.off&&assistCar.wheels.every(w=>w.dirt),'Kart should register dirt off track');
+assert(assistCar.wheels.every(w=>w.capacity/w.load>.7&&w.capacity/w.load<kart.grip),
+    'Off-track grip should remain reduced but usable');
+assisted=false;
+grid(0);
 let impact=false;
 for(let i=0;i<120*16;i++){
  step(1/120,[0,1,0]);
@@ -151,6 +176,8 @@ for (difficulty of [0,1,2]) {
   assert.equal(c.s,slot.s);
   assert.equal(c.d,slot.d);
  }
+ // This section checks a fully autonomous field; manual assist behavior is tested above.
+ cars[0].i=gridSize;
  laps=1;
  let shifts=0,braking=false;
  for(let n=0;n<120*210 && finishers.length<15;n++){
