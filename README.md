@@ -4,6 +4,8 @@ Extract the whole Kari-Motor-Speedway folder. Open index.html in a current deskt
 
 Choose a driver, drag to turn, tap for a reaction, or choose View kart. Click **2.30 km ↗** to inspect all 15 turns. Day is the default. The setup button next to Start Race selects 1, 3 or 5 laps, the total driver count (default 20 including you), rival pace, driving assistance and graphics quality. Solo is a time trial. First place against rivals triggers the victory sequence.
 
+AI rival names are shuffled from the supplied driver roster for each new race, so the name assigned to the strongest rival can change.
+
 | Input | Action |
 | --- | --- |
 | W or Up | Accelerate |

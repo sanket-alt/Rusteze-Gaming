@@ -19,6 +19,7 @@ const run=new Function('assert','planck',core + `
 assert.equal(L,2300);
 assert.equal(gridSize,15);
 assert.equal(trackWidth,11);
+assert.equal(driverNames.length,15);
 for (const ids of [nums,names,liveries]) {
  assert.equal(ids.length,15);
  assert.equal(new Set(ids).size,15);
@@ -170,6 +171,9 @@ for (difficulty of [0,1,2]) {
  collisions=launchHits=0;
  grid(14);
  assert.equal(cars.length,15);
+ assert.equal(names[0],'You');
+ assert(names.slice(1).every(name=>driverNames.includes(name)));
+ assert.equal(new Set(names).size,15);
  assert.equal(new Set(cars.map(c=>c.s)).size,15);
  for(const c of cars){
   const slot=gridSlot(c.i===0?14:c.i-1);

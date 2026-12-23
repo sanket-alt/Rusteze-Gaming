@@ -1,8 +1,8 @@
 'use strict';
 let cars = [], elapsed = 0, laps = 3, difficulty = 1, assisted = false, finishers = [];
-const names = ['You', 'A. Rao', 'V. Singh', 'K. Patel', 'D. Nair', 'R. Sen', 'Z. Khan', 'S. Roy',
-    'M. Iyer', 'T. Joshi', 'P. Bose', 'A. Mehta', 'N. Gill', 'S. Menon',
-    'I. Shah'];
+const driverNames = ['Jai nandi', 'Verma', 'Das', 'Bisht', 'Vishwa', 'Paanav', 'Ayush', 'Vivek',
+    'Aditya', 'Kavita', 'Tara', 'Mihika', 'Mohit', 'Anwesha', 'Simran'];
+let names = ['You', ...driverNames.slice(0, gridSize - 1)];
 const nums = [27, 14, 63, 5, 89, 31, 12, 77, 42, 21, 48, 9, 35, 16, 68];
 const liveries = [0xf32124, 0x188eff, 0xfebe12, 0x0bca93, 0xfe5e15, 0xad69ff, 0xe0eaf8, 0xff4282,
     0x19d8e7, 0xf1ea49, 0x831ae4, 0x25b441, 0xe23855, 0x3840eb,
@@ -11,6 +11,12 @@ const liveries = [0xf32124, 0x188eff, 0xfebe12, 0x0bca93, 0xfe5e15, 0xad69ff, 0x
 function grid(n) {
     if (!Number.isInteger(n) || n < 0 || n >= gridSize)
         throw new RangeError('Invalid rival count');
+    const shuffledNames = [...driverNames];
+    for (let i = shuffledNames.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [shuffledNames[i], shuffledNames[j]] = [shuffledNames[j], shuffledNames[i]];
+    }
+    names = ['You', ...shuffledNames.slice(0, gridSize - 1)];
     createWorld();
     cars = [];
     elapsed = 0;
