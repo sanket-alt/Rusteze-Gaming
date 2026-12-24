@@ -655,7 +655,7 @@ function step(dt,input) {
     }
 }
 
-function order() { return cars.slice().sort((a, b) => a.finished && b.finished ? a.finished - b.finished : a.finished ? -1 : b.finished ? 1 : b.s - a.s); }
+function order() { return cars.filter(car => !car.expired).sort((a, b) => a.finished && b.finished ? a.finished - b.finished : a.finished ? -1 : b.finished ? 1 : b.s - a.s); }
 
 // ---- src/shaders.js ----
 'use strict';
@@ -2638,7 +2638,7 @@ function render(dt, count, lookBack, show = 0, win = 0) {
     // The road shader samples contact shadows to 42 m with a 4 m margin.
     let used = 0;
     for (const c of cars) {
-        if ((eye[0]-c.x)**2 + (eye[2]-c.z)**2 > 46*46 || !visible(c.x,.45,c.z,5))
+        if (c.expired || (eye[0]-c.x)**2 + (eye[2]-c.z)**2 > 46*46 || !visible(c.x,.45,c.z,5))
             continue;
         shadow[used++] = c.x;
         shadow[used++] = c.z;
@@ -2678,6 +2678,7 @@ function render(dt, count, lookBack, show = 0, win = 0) {
 
 function drawField(p,mode,show,win,visible,range) {
     for (let c of cars) {
+        if (c.expired) continue;
         let distance = hypot(p.x - c.x, p.z - c.z);
         if (distance > range || c.i && visible && !visible(c.x, .47, c.z, 1.52))
             continue;
@@ -2841,7 +2842,9 @@ function mini() {
     g.clearRect(0, 0, 480, 244);
     g.drawImage(miniBase, 0, 0);
     for (let i = cars.length - 1; i >= 0; i--) {
-        let c = cars[i], [x, y] = pt(c);
+        let c = cars[i];
+        if (c.expired) continue;
+        let [x, y] = pt(c);
         g.beginPath();
         g.arc(x, y, i ? 7 : 10, 0, 2 * PI);
         g.fillStyle = i ? '#fff' : '#ffcb24';
@@ -3076,6 +3079,254 @@ function celebrate() {
 'use strict';
 let roomSocket = null, networkRoom = null, networkPlayers = [], networkId = '', networkRoster = [];
 let networkTargets = new Map(), networkStateClock = 0, networkFinishSent = false, networkStartAuthorized = false;
+let networkSession = null, renewalTimer = 0, reconnectTimer = 0, reconnectAttempt = 0;
+let candidateSocket = null, intentionalDisconnect = false, networkStateSeq = 0, heartbeatTimer = 0;
+let networkRaceId = '';
+const renewalMinMs = Number(globalThis.RUSTEZE_WS_RENEWAL_MIN_MS) || 240000;
+const renewalMaxMs = Number(globalThis.RUSTEZE_WS_RENEWAL_MAX_MS) || 270000;
+const reconnectBaseMs = 500, reconnectMaxMs = 15000;
+
+function saveNetworkSession() {
+    try {
+        if (networkSession) sessionStorage.setItem('rustezeRoomSession', JSON.stringify(networkSession));
+    }
+    catch { }
+}
+
+function loadNetworkSession() {
+    if (networkSession) return networkSession;
+    try { networkSession = JSON.parse(sessionStorage.getItem('rustezeRoomSession') || 'null'); }
+    catch { networkSession = null; }
+    return networkSession;
+}
+
+function clearReconnectTimers() {
+    clearTimeout(renewalTimer);
+    clearTimeout(reconnectTimer);
+    clearTimeout(heartbeatTimer);
+    renewalTimer = reconnectTimer = heartbeatTimer = 0;
+}
+
+function scheduleHeartbeat() {
+    clearTimeout(heartbeatTimer);
+    heartbeatTimer = setTimeout(() => {
+        heartbeatTimer = 0;
+        if (roomSocket?.readyState === WebSocket.OPEN) {
+            try { roomSend({ type: 'heartbeat' }); }
+            catch { }
+        }
+        if (networkSession && !intentionalDisconnect) scheduleHeartbeat();
+    }, 20000);
+}
+
+function scheduleRenewal() {
+    clearTimeout(renewalTimer);
+    const span = Math.max(0, renewalMaxMs - renewalMinMs);
+    const delay = renewalMinMs + Math.random() * span;
+    renewalTimer = setTimeout(() => connectResume(), delay);
+}
+
+function reconnectDelay() {
+    const ceiling = Math.min(reconnectMaxMs, reconnectBaseMs * 2 ** reconnectAttempt++);
+    return ceiling * (.75 + Math.random() * .5);
+}
+
+function reconnectNotice(text) {
+    const status = $('roomStatus');
+    if (status) status.textContent = text;
+    if (state === 'race') notice(text, 9999);
+}
+
+function connectResume() {
+    const session = loadNetworkSession();
+    if (!session || intentionalDisconnect || candidateSocket) return;
+    let socket;
+    try {
+        socket = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/api/ws`);
+        candidateSocket = socket;
+    } catch {
+        scheduleReconnect();
+        return;
+    }
+    socket.addEventListener('open', () => {
+        if (candidateSocket !== socket) return;
+        socket.send(JSON.stringify({
+            type: 'resume', code: session.code, playerId: session.playerId,
+            sessionToken: session.sessionToken, lastSeq: networkStateSeq
+        }));
+    }, { once: true });
+    attachRoomSocket(socket, true);
+}
+
+function scheduleReconnect() {
+    if (intentionalDisconnect || reconnectTimer || !loadNetworkSession()) return;
+    reconnectNotice('Reconnecting…');
+    reconnectTimer = setTimeout(() => {
+        reconnectTimer = 0;
+        connectResume();
+    }, reconnectDelay());
+}
+
+function clearNetworkState() {
+    clearReconnectTimers();
+    candidateSocket = null;
+    networkSession = null;
+    networkRoom = null;
+    networkPlayers = [];
+    networkId = '';
+    networkRoster = [];
+    networkRaceId = '';
+    networkStateSeq = 0;
+    networkTargets.clear();
+    try { sessionStorage.removeItem('rustezeRoomSession'); }
+    catch { }
+}
+
+function markExpiredPlayers(players, phase) {
+    if (phase !== 'race' && networkRoom?.phase !== 'race') return;
+    const activeIds = new Set(players.map(player => player.id));
+    for (const player of networkPlayers) {
+        if (activeIds.has(player.id)) continue;
+        const car = cars.find(entry => entry.playerId === player.id);
+        if (car?.remote && !car.finished) {
+            car.expired = true;
+            networkTargets.delete(player.id);
+        }
+    }
+    networkRoster = networkRoster.filter(player => activeIds.has(player.id));
+    opponents = Math.max(0, networkRoster.length - 1);
+}
+
+function attachRoomSocket(socket, isResume = false, initial = null) {
+    socket.addEventListener('message', event => {
+        let message;
+        try { message = JSON.parse(event.data); }
+        catch {
+            if ($('roomStatus')) $('roomStatus').textContent = 'The room server sent an invalid response.';
+            return;
+        }
+        if (message.type === 'error') {
+            if (isResume && candidateSocket === socket) {
+                candidateSocket = null;
+                socket.close();
+                if (/expired|invalid/i.test(message.message)) {
+                    clearNetworkState();
+                    reconnectNotice(message.message);
+                } else scheduleReconnect();
+                return;
+            }
+            if ($('roomStatus')) $('roomStatus').textContent = message.message;
+            return;
+        }
+        if (message.type === 'room') {
+            markExpiredPlayers(message.players, message.phase);
+            networkRoom = message;
+            networkId = message.selfId || networkId;
+            networkPlayers = message.players;
+            if (message.sessionToken) {
+                networkSession = {
+                    code: message.code, playerId: message.selfId,
+                    sessionToken: message.sessionToken
+                };
+                saveNetworkSession();
+            }
+            if (panel === 'friends') showRoomLobby();
+            else if (state === 'finished' && panel === 'results' && message.phase === 'lobby') popup('results');
+            if (socket === roomSocket || !isResume) {
+                scheduleRenewal();
+                scheduleHeartbeat();
+            }
+            return;
+        }
+        if (message.type === 'resumed') {
+            if (candidateSocket !== socket) return;
+            const previous = roomSocket;
+            candidateSocket = null;
+            roomSocket = socket;
+            reconnectAttempt = 0;
+            clearTimeout(reconnectTimer);
+            reconnectTimer = 0;
+            markExpiredPlayers(message.players, message.phase);
+            networkRoom = message;
+            networkPlayers = message.players;
+            networkId = message.selfId;
+            networkRaceId = message.raceId || '';
+            networkRoster = [
+                ...message.players.filter(player => player.id === networkId),
+                ...message.players.filter(player => player.id !== networkId).sort((a, b) => a.slot - b.slot)
+            ];
+            networkStateSeq = Math.max(networkStateSeq, ...message.players.map(player => player.lastSeq || 0));
+            for (const player of message.players) {
+                if (player.id !== networkId && player.state && !networkTargets.has(player.id))
+                    networkTargets.set(player.id, player.state);
+                const car = cars.find(entry => entry.playerId === player.id);
+                const finish = (message.finishRecords || []).find(entry => entry.id === player.id);
+                if (car && finish && !car.finished) {
+                    car.finished = finish.time;
+                    finishers.push(car);
+                }
+            }
+            if (previous && previous !== socket && previous.readyState < WebSocket.CLOSING)
+                previous.close(4001, 'Renewed');
+            if (panel === 'friends') showRoomLobby();
+            scheduleRenewal();
+            scheduleHeartbeat();
+            reconnectNotice('Reconnected');
+            if (state === 'finished' && cars[0]?.finished) {
+                networkFinishSent = false;
+                reportRoomFinish();
+            }
+            return;
+        }
+        if (message.type === 'started') {
+            if (message.raceId && message.raceId === networkRaceId) return;
+            if (networkRoom) {
+                networkRoom.phase = 'race';
+                networkRoom.settings = message.settings;
+                networkRoom.raceId = message.raceId;
+            }
+            networkRaceId = message.raceId || '';
+            networkStateSeq = 0;
+            networkRoster = message.players;
+            laps = message.settings.laps;
+            clockMode = message.settings.clockMode;
+            difficulty = message.settings.difficulty;
+            assisted = message.settings.assisted;
+            tractionControl = message.settings.tractionControl;
+            networkStartAuthorized = true;
+            startRace();
+        } else if (message.type === 'state') {
+            if (message.raceId === networkRaceId)
+                networkTargets.set(message.playerId, message.state);
+        } else if (message.type === 'finished') {
+            if (message.raceId && message.raceId !== networkRaceId) return;
+            const car = cars.find(entry => entry.playerId === message.playerId);
+            if (car && !car.finished) {
+                car.finished = message.finishTime || elapsed;
+                finishers.push(car);
+            }
+        }
+    });
+    socket.addEventListener('close', () => {
+        if (candidateSocket === socket) {
+            candidateSocket = null;
+            if (!intentionalDisconnect) scheduleReconnect();
+            return;
+        }
+        if (roomSocket !== socket || intentionalDisconnect) return;
+        roomSocket = null;
+        if (!candidateSocket) scheduleReconnect();
+    });
+    socket.addEventListener('error', () => {
+        if ($('roomStatus') && !networkRoom)
+            $('roomStatus').textContent = 'Could not connect. Open the game from the room server URL.';
+    });
+    if (initial) {
+        socket.addEventListener('open', () => {
+            socket.send(JSON.stringify(initial));
+        }, { once: true });
+    }
+}
 
 function safeText(value) {
     return String(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
@@ -3096,7 +3347,10 @@ function roomConnect(action) {
     }
     const url = `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/api/ws`;
     $('roomStatus').textContent = 'Connecting…';
+    intentionalDisconnect = true;
+    clearNetworkState();
     roomSocket?.close();
+    intentionalDisconnect = false;
     let socket;
     try {
         socket = new WebSocket(url);
@@ -3105,70 +3359,7 @@ function roomConnect(action) {
         $('roomStatus').textContent = error.message;
         return;
     }
-    socket.addEventListener('open', () => {
-        socket.send(JSON.stringify({
-            type: action, name, code, driver: chosenDriver
-        }));
-    }, { once: true });
-    socket.addEventListener('message', event => {
-        let message;
-        try {
-            message = JSON.parse(event.data);
-        } catch {
-            $('roomStatus').textContent = 'The room server sent an invalid response.';
-            return;
-        }
-        if (message.type === 'error') {
-            $('roomStatus').textContent = message.message;
-            return;
-        }
-        if (message.type === 'room') {
-            networkRoom = message;
-            networkId = message.selfId;
-            networkPlayers = message.players;
-            if (panel === 'friends') showRoomLobby();
-            else if (state === 'finished' && panel === 'results' && message.phase === 'lobby') popup('results');
-            return;
-        }
-        if (message.type === 'started') {
-            if (networkRoom) {
-                networkRoom.phase = 'race';
-                networkRoom.settings = message.settings;
-            }
-            networkRoster = message.players;
-            laps = message.settings.laps;
-            clockMode = message.settings.clockMode;
-            difficulty = message.settings.difficulty;
-            assisted = message.settings.assisted;
-            tractionControl = message.settings.tractionControl;
-            networkStartAuthorized = true;
-            startRace();
-        } else if (message.type === 'state') {
-            networkTargets.set(message.playerId, message.state);
-        } else if (message.type === 'finished') {
-            const car = cars.find(entry => entry.playerId === message.playerId);
-            if (car && !car.finished) {
-                car.finished = message.finishTime || elapsed;
-                finishers.push(car);
-            }
-        }
-    });
-    socket.addEventListener('close', () => {
-        if (roomSocket !== socket) return;
-        if (networkRoom?.phase === 'race')
-            notice('Room connection lost');
-        networkRoom = null;
-        networkPlayers = [];
-        networkId = '';
-        networkRoster = [];
-        networkTargets.clear();
-        roomSocket = null;
-        if (panel === 'friends')
-            popup('friends');
-    });
-    socket.addEventListener('error', () => {
-        if ($('roomStatus')) $('roomStatus').textContent = 'Could not connect. Open the game from the room server URL.';
-    });
+    attachRoomSocket(socket, false, { type: action, name, code, driver: chosenDriver });
 }
 
 function showRoomLobby() {
@@ -3215,15 +3406,15 @@ function launchRoom() {
 }
 
 function leaveRoom() {
+    intentionalDisconnect = true;
     if (roomSocket) {
         try { roomSend({ type: 'leave' }); } catch { }
         roomSocket.close();
     }
-    networkRoom = null;
-    networkPlayers = [];
-    networkId = '';
-    networkRoster = [];
-    networkTargets.clear();
+    if (candidateSocket) candidateSocket.close();
+    roomSocket = null;
+    clearNetworkState();
+    intentionalDisconnect = false;
     $('overlay').hidden = true;
     panel = '';
 }
@@ -3252,10 +3443,10 @@ function makeRoomGrid() {
 }
 
 function networkFrame(dt) {
-    if (!networkRoster.length || !roomSocket || roomSocket.readyState !== WebSocket.OPEN) return;
+    if (!networkRoster.length) return;
     for (let i = 1; i < cars.length; i++) {
         const car = cars[i], target = networkTargets.get(car.playerId);
-        if (!target) continue;
+        if (car.expired || !target) continue;
         const t = 1 - Math.exp(-dt * 13);
         car.s += (target.s - car.s) * t;
         car.d += (target.d - car.d) * t;
@@ -3275,16 +3466,18 @@ function networkFrame(dt) {
         }
     }
     networkStateClock += dt;
-    if (networkStateClock >= .05) {
+    const connected = roomSocket && roomSocket.readyState === WebSocket.OPEN;
+    if (!connected) return;
+    if (networkStateClock >= .2) {
         networkStateClock = 0;
         const player = cars[0];
         try {
             roomSend({
-                type: 'state',
+                type: 'state', raceId: networkRaceId, seq: ++networkStateSeq,
                 state: {
                     s: player.s, d: player.d, h: player.h, u: player.u, v: player.v,
                     lap: player.lap, gear: player.gear, steer: player.steer, rpm: player.rpm,
-                    finished: !!player.finished, finishTime: player.finished || 0
+                    elapsed, finished: !!player.finished, finishTime: player.finished || 0
                 }
             });
         } catch (error) {
@@ -3296,7 +3489,11 @@ function networkFrame(dt) {
 function reportRoomFinish() {
     if (!networkRoster.length || networkFinishSent) return;
     networkFinishSent = true;
-    try { roomSend({ type: 'finish', finishTime: cars[0].finished || elapsed }); } catch (error) { notice(error.message); }
+    try { roomSend({ type: 'finish', raceId: networkRaceId, finishTime: cars[0].finished || elapsed }); }
+    catch (error) {
+        networkFinishSent = false;
+        reconnectNotice(error.message);
+    }
 }
 
 // ---- src/game.js ----
@@ -3377,7 +3574,7 @@ function popup(name) {
         const replay = networkRoster.length && networkRoom?.phase === 'race'
             ? '<button class="primary" disabled>WAITING FOR FRIENDS</button>'
             : '<button class="primary" onclick="startRace()">RACE AGAIN</button>';
-        h = '<small>CHEQUERED FLAG</small><h2>' + (opponents ? 'P' + (standings.indexOf(c) + 1) + ' / ' + cars.length : 'Time trial') + '</h2>' + standings.map((a, i) => '<div class="result ' + (a.i === 0 ? 'me' : '') + '"><b>' + (i + 1) + '　' + names[a.i] + '</b><span>' + (a.finished ? fmt(a.finished) : Math.max(1, Math.round(laps * L - a.s)) + ' m left') + '</span></div>').join('') + '<p>Best lap　' + fmt(min(...c.times)) + (c.penalty ? '　 +' + c.penalty + ' s resets' : '') + '<br>Personal best　' + fmt(high) + '</p>' + replay + '<button class="secondary" onclick="menu()">Main menu</button>';
+        h = '<small>CHEQUERED FLAG</small><h2>' + (opponents ? 'P' + (standings.indexOf(c) + 1) + ' / ' + standings.length : 'Time trial') + '</h2>' + standings.map((a, i) => '<div class="result ' + (a.i === 0 ? 'me' : '') + '"><b>' + (i + 1) + '　' + names[a.i] + '</b><span>' + (a.finished ? fmt(a.finished) : Math.max(1, Math.round(laps * L - a.s)) + ' m left') + '</span></div>').join('') + '<p>Best lap　' + fmt(min(...c.times)) + (c.penalty ? '　 +' + c.penalty + ' s resets' : '') + '<br>Personal best　' + fmt(high) + '</p>' + replay + '<button class="secondary" onclick="menu()">Main menu</button>';
     }
     $('modal').innerHTML = close + h;
     $('overlay').hidden = false;

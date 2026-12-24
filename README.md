@@ -13,7 +13,7 @@ The site can run its multiplayer endpoint as a Vercel WebSocket Function; no loc
 3. Push this repository to the Git branch connected to your Vercel project. Vercel deploys the static game and the `/api/ws` WebSocket Function together.
 4. Open your deployed site, choose **Friends**, create a room and share the site URL and room code. Friends join the same URL with the code.
 
-The function uses Redis Pub/Sub and shared room records so players can connect to different Vercel Function instances. Fluid Compute must be enabled for the project. Vercel Functions have a connection-duration limit: Hobby supports up to 300 seconds; Pro/Enterprise can configure up to 800 seconds (or an extended beta limit). This project sets `maxDuration` to 300 seconds in [vercel.json](./vercel.json); for longer races, raise it within your plan's limit or use the standalone server below.
+The function uses Redis Pub/Sub and shared room records so players can connect to different Vercel Function instances. Enable Fluid Compute in the Vercel project settings. The function remains at the Hobby limit of 300 seconds in [vercel.json](./vercel.json); clients proactively renew their socket before that limit and resume the same authenticated player session, including during a race. A temporary disconnect reserves the player and grid slot for 90 seconds by default. No Vercel or Upstash plan upgrade is required. `RECONNECT_GRACE_MS` and `ROOM_SNAPSHOT_INTERVAL_MS` can be set as server-side environment variables to adjust the reservation and Redis snapshot intervals. Redis room and event keys are isolated by Production, Preview and local environment.
 
 ## Run locally
 
@@ -67,7 +67,7 @@ The project uses plain JavaScript, WebGL 2, Canvas and Web Audio. Editing the so
 - Run `node build.mjs` after changes to src. The script checks syntax and replaces runtime/game.js atomically.
 - Run `node build.mjs --check` to detect a stale bundle.
 - Run `node tests/race.mjs` for circuit continuity, a 20-kart lap at all three difficulty settings, driver animation, recovery and gear changes.
-- Run `node tests/multiplayer.mjs` to verify room creation, joining, race start, state relay and cleanup.
+- Run `node tests/multiplayer.mjs` to verify authenticated resume, race-time state restoration, generation-safe concurrent reconnects, lease expiry, duplicate finish handling and client renewal.
 - For development over localhost run `python3 -m http.server 8000 --bind 127.0.0.1` from the project root.
 
 The circuit centreline and collision widths live in src/circuit.js. The mesh, control tower and landscape are in circuit-mesh.js, paddock.js and landscape.js. Simulation runs independently of the renderer. The file list in build.mjs defines evaluation order. Asset scripts avoid cross-origin file restrictions when launching offline.

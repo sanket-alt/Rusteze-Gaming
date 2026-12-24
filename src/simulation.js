@@ -202,4 +202,4 @@ function step(dt,input) {
     }
 }
 
-function order() { return cars.slice().sort((a, b) => a.finished && b.finished ? a.finished - b.finished : a.finished ? -1 : b.finished ? 1 : b.s - a.s); }
+function order() { return cars.filter(car => !car.expired).sort((a, b) => a.finished && b.finished ? a.finished - b.finished : a.finished ? -1 : b.finished ? 1 : b.s - a.s); }

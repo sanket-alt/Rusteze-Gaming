@@ -248,7 +248,7 @@ function render(dt, count, lookBack, show = 0, win = 0) {
     // The road shader samples contact shadows to 42 m with a 4 m margin.
     let used = 0;
     for (const c of cars) {
-        if ((eye[0]-c.x)**2 + (eye[2]-c.z)**2 > 46*46 || !visible(c.x,.45,c.z,5))
+        if (c.expired || (eye[0]-c.x)**2 + (eye[2]-c.z)**2 > 46*46 || !visible(c.x,.45,c.z,5))
             continue;
         shadow[used++] = c.x;
         shadow[used++] = c.z;
@@ -288,6 +288,7 @@ function render(dt, count, lookBack, show = 0, win = 0) {
 
 function drawField(p,mode,show,win,visible,range) {
     for (let c of cars) {
+        if (c.expired) continue;
         let distance = hypot(p.x - c.x, p.z - c.z);
         if (distance > range || c.i && visible && !visible(c.x, .47, c.z, 1.52))
             continue;

@@ -45,7 +45,9 @@ function mini() {
     g.clearRect(0, 0, 480, 244);
     g.drawImage(miniBase, 0, 0);
     for (let i = cars.length - 1; i >= 0; i--) {
-        let c = cars[i], [x, y] = pt(c);
+        let c = cars[i];
+        if (c.expired) continue;
+        let [x, y] = pt(c);
         g.beginPath();
         g.arc(x, y, i ? 7 : 10, 0, 2 * PI);
         g.fillStyle = i ? '#fff' : '#ffcb24';

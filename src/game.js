@@ -75,7 +75,7 @@ function popup(name) {
         const replay = networkRoster.length && networkRoom?.phase === 'race'
             ? '<button class="primary" disabled>WAITING FOR FRIENDS</button>'
             : '<button class="primary" onclick="startRace()">RACE AGAIN</button>';
-        h = '<small>CHEQUERED FLAG</small><h2>' + (opponents ? 'P' + (standings.indexOf(c) + 1) + ' / ' + cars.length : 'Time trial') + '</h2>' + standings.map((a, i) => '<div class="result ' + (a.i === 0 ? 'me' : '') + '"><b>' + (i + 1) + '　' + names[a.i] + '</b><span>' + (a.finished ? fmt(a.finished) : Math.max(1, Math.round(laps * L - a.s)) + ' m left') + '</span></div>').join('') + '<p>Best lap　' + fmt(min(...c.times)) + (c.penalty ? '　 +' + c.penalty + ' s resets' : '') + '<br>Personal best　' + fmt(high) + '</p>' + replay + '<button class="secondary" onclick="menu()">Main menu</button>';
+        h = '<small>CHEQUERED FLAG</small><h2>' + (opponents ? 'P' + (standings.indexOf(c) + 1) + ' / ' + standings.length : 'Time trial') + '</h2>' + standings.map((a, i) => '<div class="result ' + (a.i === 0 ? 'me' : '') + '"><b>' + (i + 1) + '　' + names[a.i] + '</b><span>' + (a.finished ? fmt(a.finished) : Math.max(1, Math.round(laps * L - a.s)) + ' m left') + '</span></div>').join('') + '<p>Best lap　' + fmt(min(...c.times)) + (c.penalty ? '　 +' + c.penalty + ' s resets' : '') + '<br>Personal best　' + fmt(high) + '</p>' + replay + '<button class="secondary" onclick="menu()">Main menu</button>';
     }
     $('modal').innerHTML = close + h;
     $('overlay').hidden = false;

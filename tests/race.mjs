@@ -41,6 +41,9 @@ for (const size of [1,4,6,8,15]) {
  assert.equal(cars.length,size);
  assert.equal(order().at(-1),cars[0]);
 }
+grid(2);
+cars[2].expired = true;
+assert(!order().includes(cars[2]));
 grid(0);
 const testCar=cars[0];
 for (const side of [-1,1]) {
