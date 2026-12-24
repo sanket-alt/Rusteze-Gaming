@@ -54,6 +54,12 @@ function choose(what, i) {
 function popup(name) {
     panel = name;
     let h = '', close = closeButton;
+    if (name === 'friends' && networkRoom) {
+        showRoomLobby();
+        return;
+    }
+    if (name === 'friends')
+        h = '<h2>Race with friends</h2><label class="room-label" for="roomName">YOUR NAME</label><input class="room-input" id="roomName" maxlength="18" autocomplete="nickname" placeholder="Racer"><label class="room-label" for="roomCode">ROOM CODE</label><input class="room-input room-code-input" id="roomCode" maxlength="6" autocomplete="off" placeholder="6-CHARACTER CODE"><p id="roomStatus">Create a room and share its code, or enter a friend’s code. Online rooms need the multiplayer server.</p><button class="primary" onclick="roomConnect(\'create\')">CREATE ROOM</button><button class="secondary" onclick="roomConnect(\'join\')">JOIN ROOM</button>';
     if (name === 'course') h=circuitPreview();
     if (name === 'settings')
         h = '<h2>Race setup</h2>' + choices('LAPS', [1, 3, 5], [1, 3, 5].indexOf(laps), 'laps') + choices('TOTAL DRIVERS', fieldSizes.map(n => n === 1 ? 'Solo' : n), fieldSizes.indexOf(opponents + 1), 'opp') + (opponents ? choices('RIVAL PACE', ['Club', 'Sport', 'Pro'], difficulty, 'level') : '') + choices('DRIVING ASSIST', ['Off', 'On'], assisted ? 1 : 0, 'assist') + choices('TRACTION CONTROL', ['Off', 'On'], tractionControl ? 1 : 0, 'traction') + choices('GRAPHICS', ['Fast', 'Auto', 'Detail'], graphics, 'quality') + '<p>' + (assisted ? 'Automatic braking helps slow for corners. Traction control cuts throttle on rear-wheel spin, with stronger intervention while Driving Assist is on.' : 'Full steering and braking control. Traction control cuts throttle on rear-wheel spin. The six-speed gearbox shifts automatically.') + '</p><button class="primary" onclick="closePanel()">DONE</button>';
@@ -66,7 +72,10 @@ function popup(name) {
     if (name === 'results') {
         close = '';
         let c = cars[0], standings = order();
-        h = '<small>CHEQUERED FLAG</small><h2>' + (opponents ? 'P' + (standings.indexOf(c) + 1) + ' / ' + cars.length : 'Time trial') + '</h2>' + standings.map((a, i) => '<div class="result ' + (a.i === 0 ? 'me' : '') + '"><b>' + (i + 1) + '　' + names[a.i] + '</b><span>' + (a.finished ? fmt(a.finished) : Math.max(1, Math.round(laps * L - a.s)) + ' m left') + '</span></div>').join('') + '<p>Best lap　' + fmt(min(...c.times)) + (c.penalty ? '　 +' + c.penalty + ' s resets' : '') + '<br>Personal best　' + fmt(high) + '</p><button class="primary" onclick="startRace()">RACE AGAIN</button><button class="secondary" onclick="menu()">Main menu</button>';
+        const replay = networkRoster.length && networkRoom?.phase === 'race'
+            ? '<button class="primary" disabled>WAITING FOR FRIENDS</button>'
+            : '<button class="primary" onclick="startRace()">RACE AGAIN</button>';
+        h = '<small>CHEQUERED FLAG</small><h2>' + (opponents ? 'P' + (standings.indexOf(c) + 1) + ' / ' + cars.length : 'Time trial') + '</h2>' + standings.map((a, i) => '<div class="result ' + (a.i === 0 ? 'me' : '') + '"><b>' + (i + 1) + '　' + names[a.i] + '</b><span>' + (a.finished ? fmt(a.finished) : Math.max(1, Math.round(laps * L - a.s)) + ' m left') + '</span></div>').join('') + '<p>Best lap　' + fmt(min(...c.times)) + (c.penalty ? '　 +' + c.penalty + ' s resets' : '') + '<br>Personal best　' + fmt(high) + '</p>' + replay + '<button class="secondary" onclick="menu()">Main menu</button>';
     }
     $('modal').innerHTML = close + h;
     $('overlay').hidden = false;
@@ -112,6 +121,13 @@ function changeCamera() { camMode = ({ 0: 1, 1: 4, 4: 2, 2: 0 })[camMode] ?? 0; 
 function notice(s, n = 2) { msg = s; msgTimer = elapsed + n; }
 
 function startRace() {
+    if (networkRoom && !networkStartAuthorized) {
+        if (networkRoom.phase === 'lobby' && networkRoom.hostId === networkId) launchRoom();
+        else popup('friends');
+        return;
+    }
+    const onlineStart = networkStartAuthorized;
+    networkStartAuthorized = false;
     resetTiming();
     clearVictory();
     if (state === 'loading')
@@ -133,7 +149,13 @@ function startRace() {
                 initGL($('game'));
                 ready = true;
             }
-            grid(opponents);
+            if (onlineStart) {
+                makeRoomGrid();
+                opponents = cars.length - 1;
+                info();
+            } else {
+                grid(opponents);
+            }
             eyeYaw = cars[0].h;
             count = 3.15;
             prev = performance.now();
@@ -174,6 +196,7 @@ function frame(now) {
     pace(now);
     let dt = clamp((now - prev) * .001, 0, .125);
     prev = now;
+    networkFrame(dt);
     let pressed = (a, b) => keys[a] || keys[b] ? 1 : 0, input = [pressed('KeyD', 'ArrowRight') - pressed('KeyA', 'ArrowLeft'), pressed('KeyW', 'ArrowUp'), pressed('KeyS', 'ArrowDown')];
     // Preserve continuous axes and trigger travel when a standard pad is present.
     if (padAvailable) {
@@ -215,6 +238,7 @@ function frame(now) {
     if (cars[0].finished) {
         state = 'finished';
         hush();
+        reportRoomFinish();
         popup('results');
         if (opponents > 0 && order()[0] === cars[0])
             celebrate();

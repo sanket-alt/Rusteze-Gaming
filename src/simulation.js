@@ -144,6 +144,7 @@ function brakeAssist(c) {
 }
 
 function drive(c,input,dt) {
+    if (c.remote) return;
     const ai=c.i!==0||c.finished;
     let [steer,gas,brake]=ai?robot(c,dt):input;
     c.help=0;
@@ -181,6 +182,7 @@ function step(dt,input) {
     for(const c of cars)drive(c,input,dt);
     world.step(dt,8,3);
     for(const c of cars){
+        if(c.remote)continue;
         readMotion(c);
         locate(c);
         if (c.finished)

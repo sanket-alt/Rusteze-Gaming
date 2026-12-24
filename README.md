@@ -1,6 +1,25 @@
 # Rusteze Racing | Kari Motor Speedway
 
-Extract the whole Kari-Motor-Speedway folder. Open index.html in a current desktop browser with hardware acceleration and WebGL 2. No server, installation or connection is required for the game. Keep the assets, runtime and styles directories beside index.html.
+Extract the whole Kari-Motor-Speedway folder. For solo play, open index.html in a current desktop browser with hardware acceleration and WebGL 2. Keep the assets, runtime and styles directories beside index.html.
+
+## Play with friends
+
+## Deploy on Vercel
+
+The site can run its multiplayer endpoint as a Vercel WebSocket Function; no local `npm start` is needed for the deployed site. Vercel's current WebSocket Functions require Fluid Compute and close connections when a function reaches its plan's maximum duration. See [Vercel's WebSocket guide](https://vercel.com/docs/functions/websockets).
+
+1. In Vercel, add an Upstash Redis database from **Storage** and copy its TLS connection URL (`rediss://...`).
+2. Add that URL as the `REDIS_URL` environment variable for the Vercel environments you deploy (Production, and Preview if needed). Keep it secret; do not put it in browser code or commit it.
+3. Push this repository to the Git branch connected to your Vercel project. Vercel deploys the static game and the `/api/ws` WebSocket Function together.
+4. Open your deployed site, choose **Friends**, create a room and share the site URL and room code. Friends join the same URL with the code.
+
+The function uses Redis Pub/Sub and shared room records so players can connect to different Vercel Function instances. Fluid Compute must be enabled for the project. Vercel Functions have a connection-duration limit: Hobby supports up to 300 seconds; Pro/Enterprise can configure up to 800 seconds (or an extended beta limit). This project sets `maxDuration` to 300 seconds in [vercel.json](./vercel.json); for longer races, raise it within your plan's limit or use the standalone server below.
+
+## Run locally
+
+Install Node.js dependencies with `npm install`, run `npm start`, then open `http://localhost:8000`. Share that address with friends on the same network. For local solo play, opening index.html directly still works.
+
+Select **Friends**, create a room and share the six-character code. Friends enter the same code to join; the room host starts the race when everyone is ready. Races support up to 15 players and use the host's lap, time-of-day and driving settings. Solo play still works offline by opening index.html directly.
 
 Choose a driver, drag to turn, tap for a reaction, or choose View kart. Click **2.30 km ↗** to inspect all 15 turns. Day is the default. The setup button next to Start Race selects 1, 3 or 5 laps, the total driver count (default 20 including you), rival pace, driving assistance, traction control and graphics quality. Traction control is on by default and cuts throttle when the rear wheels spin; its intervention is stronger with Driving Assist enabled. Solo is a time trial. First place against rivals triggers the victory sequence.
 
@@ -48,6 +67,7 @@ The project uses plain JavaScript, WebGL 2, Canvas and Web Audio. Editing the so
 - Run `node build.mjs` after changes to src. The script checks syntax and replaces runtime/game.js atomically.
 - Run `node build.mjs --check` to detect a stale bundle.
 - Run `node tests/race.mjs` for circuit continuity, a 20-kart lap at all three difficulty settings, driver animation, recovery and gear changes.
+- Run `node tests/multiplayer.mjs` to verify room creation, joining, race start, state relay and cleanup.
 - For development over localhost run `python3 -m http.server 8000 --bind 127.0.0.1` from the project root.
 
 The circuit centreline and collision widths live in src/circuit.js. The mesh, control tower and landscape are in circuit-mesh.js, paddock.js and landscape.js. Simulation runs independently of the renderer. The file list in build.mjs defines evaluation order. Asset scripts avoid cross-origin file restrictions when launching offline.

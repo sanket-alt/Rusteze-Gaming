@@ -1,0 +1,12 @@
+{
+  "name": "rusteze-racing",
+  "private": true,
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node tests/race.mjs && node tests/multiplayer.mjs"
+  },
+  "dependencies": {
+    "ioredis": "^6.2.0",
+    "ws": "^8.18.0"
+  }
+}

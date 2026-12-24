@@ -597,6 +597,7 @@ function brakeAssist(c) {
 }
 
 function drive(c,input,dt) {
+    if (c.remote) return;
     const ai=c.i!==0||c.finished;
     let [steer,gas,brake]=ai?robot(c,dt):input;
     c.help=0;
@@ -634,6 +635,7 @@ function step(dt,input) {
     for(const c of cars)drive(c,input,dt);
     world.step(dt,8,3);
     for(const c of cars){
+        if(c.remote)continue;
         readMotion(c);
         locate(c);
         if (c.finished)
@@ -3070,6 +3072,233 @@ function celebrate() {
     fly(begin);
 }
 
+// ---- src/multiplayer.js ----
+'use strict';
+let roomSocket = null, networkRoom = null, networkPlayers = [], networkId = '', networkRoster = [];
+let networkTargets = new Map(), networkStateClock = 0, networkFinishSent = false, networkStartAuthorized = false;
+
+function safeText(value) {
+    return String(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+}
+
+function roomSend(value) {
+    if (!roomSocket || roomSocket.readyState !== WebSocket.OPEN)
+        throw Error('Not connected to the room server.');
+    roomSocket.send(JSON.stringify(value));
+}
+
+function roomConnect(action) {
+    const name = $('roomName').value.trim().slice(0, 18) || 'Racer';
+    const code = $('roomCode').value.trim().toUpperCase();
+    if (location.protocol === 'file:') {
+        $('roomStatus').textContent = 'Online rooms need the multiplayer server. See “Play with friends” in README.md.';
+        return;
+    }
+    const url = `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/api/ws`;
+    $('roomStatus').textContent = 'Connecting…';
+    roomSocket?.close();
+    let socket;
+    try {
+        socket = new WebSocket(url);
+        roomSocket = socket;
+    } catch (error) {
+        $('roomStatus').textContent = error.message;
+        return;
+    }
+    socket.addEventListener('open', () => {
+        socket.send(JSON.stringify({
+            type: action, name, code, driver: chosenDriver
+        }));
+    }, { once: true });
+    socket.addEventListener('message', event => {
+        let message;
+        try {
+            message = JSON.parse(event.data);
+        } catch {
+            $('roomStatus').textContent = 'The room server sent an invalid response.';
+            return;
+        }
+        if (message.type === 'error') {
+            $('roomStatus').textContent = message.message;
+            return;
+        }
+        if (message.type === 'room') {
+            networkRoom = message;
+            networkId = message.selfId;
+            networkPlayers = message.players;
+            if (panel === 'friends') showRoomLobby();
+            else if (state === 'finished' && panel === 'results' && message.phase === 'lobby') popup('results');
+            return;
+        }
+        if (message.type === 'started') {
+            if (networkRoom) {
+                networkRoom.phase = 'race';
+                networkRoom.settings = message.settings;
+            }
+            networkRoster = message.players;
+            laps = message.settings.laps;
+            clockMode = message.settings.clockMode;
+            difficulty = message.settings.difficulty;
+            assisted = message.settings.assisted;
+            tractionControl = message.settings.tractionControl;
+            networkStartAuthorized = true;
+            startRace();
+        } else if (message.type === 'state') {
+            networkTargets.set(message.playerId, message.state);
+        } else if (message.type === 'finished') {
+            const car = cars.find(entry => entry.playerId === message.playerId);
+            if (car && !car.finished) {
+                car.finished = message.finishTime || elapsed;
+                finishers.push(car);
+            }
+        }
+    });
+    socket.addEventListener('close', () => {
+        if (roomSocket !== socket) return;
+        if (networkRoom?.phase === 'race')
+            notice('Room connection lost');
+        networkRoom = null;
+        networkPlayers = [];
+        networkId = '';
+        networkRoster = [];
+        networkTargets.clear();
+        roomSocket = null;
+        if (panel === 'friends')
+            popup('friends');
+    });
+    socket.addEventListener('error', () => {
+        if ($('roomStatus')) $('roomStatus').textContent = 'Could not connect. Open the game from the room server URL.';
+    });
+}
+
+function showRoomLobby() {
+    if (!networkRoom) return;
+    panel = 'friends';
+    const host = networkRoom.hostId === networkId;
+    const inRace = networkRoom.phase === 'race';
+    const roster = networkPlayers.map(player =>
+        `<div class="room-player"><span>${safeText(player.name)}${player.id === networkId ? ' <small>(YOU)</small>' : ''}</span><b>${player.id === networkRoom.hostId ? 'HOST' : 'READY'}</b></div>`
+    ).join('');
+    $('modal').innerHTML = `${closeButton}<h2>${inRace ? 'Race in progress' : 'Your room'}</h2>
+        <p>Share this code with your friends:</p>
+        <div class="room-code">${safeText(networkRoom.code)}<button class="secondary" onclick="copyRoomCode()">COPY</button></div>
+        <div class="room-roster">${roster}</div>
+        <p id="roomStatus">${inRace ? 'The race is underway.' : 'Waiting for friends to join…'}</p>
+        ${host && !inRace
+            ? `<button class="primary" onclick="launchRoom()" ${networkPlayers.length < 2 ? 'disabled' : ''}>START RACE · ${networkPlayers.length}/15</button>`
+            : `<button class="primary" disabled>${inRace ? 'RACE IN PROGRESS' : 'WAITING FOR HOST'}</button>`}
+        <button class="secondary" onclick="leaveRoom()">LEAVE ROOM</button>`;
+    $('overlay').hidden = false;
+}
+
+function copyRoomCode() {
+    if (!networkRoom) return;
+    if (!navigator.clipboard) {
+        const status = $('roomStatus');
+        if (status) status.textContent = 'Copy is unavailable here. Select and copy the code above.';
+        return;
+    }
+    navigator.clipboard.writeText(networkRoom.code).then(
+        () => { const status = $('roomStatus'); if (status) status.textContent = 'Room code copied.'; },
+        () => { const status = $('roomStatus'); if (status) status.textContent = 'Copy failed. Select and copy the code above.'; }
+    );
+}
+
+function launchRoom() {
+    if (!networkRoom || networkRoom.hostId !== networkId || networkRoom.players.length < 2) return;
+    try {
+        roomSend({ type: 'start', settings: { laps, clockMode, difficulty, assisted, tractionControl } });
+    } catch (error) {
+        const status = $('roomStatus');
+        if (status) status.textContent = error.message;
+    }
+}
+
+function leaveRoom() {
+    if (roomSocket) {
+        try { roomSend({ type: 'leave' }); } catch { }
+        roomSocket.close();
+    }
+    networkRoom = null;
+    networkPlayers = [];
+    networkId = '';
+    networkRoster = [];
+    networkTargets.clear();
+    $('overlay').hidden = true;
+    panel = '';
+}
+
+function makeRoomGrid() {
+    const local = networkRoster.find(player => player.id === networkId);
+    if (!local) throw Error('Your racer is missing from this room.');
+    const others = networkRoster.filter(player => player.id !== networkId).sort((a, b) => a.slot - b.slot);
+    const roster = [local, ...others];
+    grid(roster.length - 1);
+    names = roster.map(player => player.name);
+    networkRoster = roster;
+    networkTargets.clear();
+    networkFinishSent = false;
+    for (let i = 0; i < cars.length; i++) {
+        const car = cars[i], player = roster[i], slot = gridSlot(player.slot);
+        car.s = slot.s;
+        car.d = car.startOffset = car.lane = slot.d;
+        [car.x, car.z] = pos(car.s, car.d);
+        car.h = at(car.s).h;
+        car.remote = i !== 0;
+        car.playerId = player.id;
+        car.body.setTransform(planck.Vec2(car.x, car.z), car.h);
+        if (car.remote) car.body.setActive(false);
+    }
+}
+
+function networkFrame(dt) {
+    if (!networkRoster.length || !roomSocket || roomSocket.readyState !== WebSocket.OPEN) return;
+    for (let i = 1; i < cars.length; i++) {
+        const car = cars[i], target = networkTargets.get(car.playerId);
+        if (!target) continue;
+        const t = 1 - Math.exp(-dt * 13);
+        car.s += (target.s - car.s) * t;
+        car.d += (target.d - car.d) * t;
+        car.h += ((target.h - car.h + Math.PI * 3) % (Math.PI * 2) - Math.PI) * t;
+        const [x, z] = pos(car.s, car.d);
+        car.x += (x - car.x) * t;
+        car.z += (z - car.z) * t;
+        car.u += (target.u - car.u) * t;
+        car.v += (target.v - car.v) * t;
+        car.lap = target.lap;
+        car.gear = target.gear;
+        car.steer = target.steer;
+        car.rpm = target.rpm;
+        if (target.finished && !car.finished) {
+            car.finished = target.finishTime || elapsed;
+            finishers.push(car);
+        }
+    }
+    networkStateClock += dt;
+    if (networkStateClock >= .05) {
+        networkStateClock = 0;
+        const player = cars[0];
+        try {
+            roomSend({
+                type: 'state',
+                state: {
+                    s: player.s, d: player.d, h: player.h, u: player.u, v: player.v,
+                    lap: player.lap, gear: player.gear, steer: player.steer, rpm: player.rpm,
+                    finished: !!player.finished, finishTime: player.finished || 0
+                }
+            });
+        } catch (error) {
+            notice(error.message);
+        }
+    }
+}
+
+function reportRoomFinish() {
+    if (!networkRoster.length || networkFinishSent) return;
+    networkFinishSent = true;
+    try { roomSend({ type: 'finish', finishTime: cars[0].finished || elapsed }); } catch (error) { notice(error.message); }
+}
+
 // ---- src/game.js ----
 'use strict';
 let chosenDriver = 1;
@@ -3127,6 +3356,12 @@ function choose(what, i) {
 function popup(name) {
     panel = name;
     let h = '', close = closeButton;
+    if (name === 'friends' && networkRoom) {
+        showRoomLobby();
+        return;
+    }
+    if (name === 'friends')
+        h = '<h2>Race with friends</h2><label class="room-label" for="roomName">YOUR NAME</label><input class="room-input" id="roomName" maxlength="18" autocomplete="nickname" placeholder="Racer"><label class="room-label" for="roomCode">ROOM CODE</label><input class="room-input room-code-input" id="roomCode" maxlength="6" autocomplete="off" placeholder="6-CHARACTER CODE"><p id="roomStatus">Create a room and share its code, or enter a friend’s code. Online rooms need the multiplayer server.</p><button class="primary" onclick="roomConnect(\'create\')">CREATE ROOM</button><button class="secondary" onclick="roomConnect(\'join\')">JOIN ROOM</button>';
     if (name === 'course') h=circuitPreview();
     if (name === 'settings')
         h = '<h2>Race setup</h2>' + choices('LAPS', [1, 3, 5], [1, 3, 5].indexOf(laps), 'laps') + choices('TOTAL DRIVERS', fieldSizes.map(n => n === 1 ? 'Solo' : n), fieldSizes.indexOf(opponents + 1), 'opp') + (opponents ? choices('RIVAL PACE', ['Club', 'Sport', 'Pro'], difficulty, 'level') : '') + choices('DRIVING ASSIST', ['Off', 'On'], assisted ? 1 : 0, 'assist') + choices('TRACTION CONTROL', ['Off', 'On'], tractionControl ? 1 : 0, 'traction') + choices('GRAPHICS', ['Fast', 'Auto', 'Detail'], graphics, 'quality') + '<p>' + (assisted ? 'Automatic braking helps slow for corners. Traction control cuts throttle on rear-wheel spin, with stronger intervention while Driving Assist is on.' : 'Full steering and braking control. Traction control cuts throttle on rear-wheel spin. The six-speed gearbox shifts automatically.') + '</p><button class="primary" onclick="closePanel()">DONE</button>';
@@ -3139,7 +3374,10 @@ function popup(name) {
     if (name === 'results') {
         close = '';
         let c = cars[0], standings = order();
-        h = '<small>CHEQUERED FLAG</small><h2>' + (opponents ? 'P' + (standings.indexOf(c) + 1) + ' / ' + cars.length : 'Time trial') + '</h2>' + standings.map((a, i) => '<div class="result ' + (a.i === 0 ? 'me' : '') + '"><b>' + (i + 1) + '　' + names[a.i] + '</b><span>' + (a.finished ? fmt(a.finished) : Math.max(1, Math.round(laps * L - a.s)) + ' m left') + '</span></div>').join('') + '<p>Best lap　' + fmt(min(...c.times)) + (c.penalty ? '　 +' + c.penalty + ' s resets' : '') + '<br>Personal best　' + fmt(high) + '</p><button class="primary" onclick="startRace()">RACE AGAIN</button><button class="secondary" onclick="menu()">Main menu</button>';
+        const replay = networkRoster.length && networkRoom?.phase === 'race'
+            ? '<button class="primary" disabled>WAITING FOR FRIENDS</button>'
+            : '<button class="primary" onclick="startRace()">RACE AGAIN</button>';
+        h = '<small>CHEQUERED FLAG</small><h2>' + (opponents ? 'P' + (standings.indexOf(c) + 1) + ' / ' + cars.length : 'Time trial') + '</h2>' + standings.map((a, i) => '<div class="result ' + (a.i === 0 ? 'me' : '') + '"><b>' + (i + 1) + '　' + names[a.i] + '</b><span>' + (a.finished ? fmt(a.finished) : Math.max(1, Math.round(laps * L - a.s)) + ' m left') + '</span></div>').join('') + '<p>Best lap　' + fmt(min(...c.times)) + (c.penalty ? '　 +' + c.penalty + ' s resets' : '') + '<br>Personal best　' + fmt(high) + '</p>' + replay + '<button class="secondary" onclick="menu()">Main menu</button>';
     }
     $('modal').innerHTML = close + h;
     $('overlay').hidden = false;
@@ -3185,6 +3423,13 @@ function changeCamera() { camMode = ({ 0: 1, 1: 4, 4: 2, 2: 0 })[camMode] ?? 0; 
 function notice(s, n = 2) { msg = s; msgTimer = elapsed + n; }
 
 function startRace() {
+    if (networkRoom && !networkStartAuthorized) {
+        if (networkRoom.phase === 'lobby' && networkRoom.hostId === networkId) launchRoom();
+        else popup('friends');
+        return;
+    }
+    const onlineStart = networkStartAuthorized;
+    networkStartAuthorized = false;
     resetTiming();
     clearVictory();
     if (state === 'loading')
@@ -3206,7 +3451,13 @@ function startRace() {
                 initGL($('game'));
                 ready = true;
             }
-            grid(opponents);
+            if (onlineStart) {
+                makeRoomGrid();
+                opponents = cars.length - 1;
+                info();
+            } else {
+                grid(opponents);
+            }
             eyeYaw = cars[0].h;
             count = 3.15;
             prev = performance.now();
@@ -3247,6 +3498,7 @@ function frame(now) {
     pace(now);
     let dt = clamp((now - prev) * .001, 0, .125);
     prev = now;
+    networkFrame(dt);
     let pressed = (a, b) => keys[a] || keys[b] ? 1 : 0, input = [pressed('KeyD', 'ArrowRight') - pressed('KeyA', 'ArrowLeft'), pressed('KeyW', 'ArrowUp'), pressed('KeyS', 'ArrowDown')];
     // Preserve continuous axes and trigger travel when a standard pad is present.
     if (padAvailable) {
@@ -3288,6 +3540,7 @@ function frame(now) {
     if (cars[0].finished) {
         state = 'finished';
         hush();
+        reportRoomFinish();
         popup('results');
         if (opponents > 0 && order()[0] === cars[0])
             celebrate();

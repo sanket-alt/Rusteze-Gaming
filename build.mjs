@@ -5,7 +5,7 @@ import { Script } from 'node:vm';
 const files = [
   'circuit', 'dynamics', 'balance', 'simulation', 'shaders', 'geometry', 'materials', 'racer',
   'circuit-mesh', 'paddock', 'landscape', 'shadows', 'renderer', 'audio', 'hud',
-  'timing', 'victory', 'game', 'garage', 'driver'
+  'timing', 'victory', 'multiplayer', 'game', 'garage', 'driver'
 ];
 const here = path => new URL(path, import.meta.url);
 const read = path => readFileSync(here(path), 'utf8');
